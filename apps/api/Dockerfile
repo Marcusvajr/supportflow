@@ -15,4 +15,7 @@ ENV NODE_ENV=production
 ENV PORT=3001
 EXPOSE 3001
 
+# A API não precisa gravar arquivos; roda sem privilégios de root.
+USER node
+
 CMD ["node", "apps/api/dist/src/main.js"]

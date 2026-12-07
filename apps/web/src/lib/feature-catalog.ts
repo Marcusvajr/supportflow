@@ -98,7 +98,7 @@ export const featureCatalog: Feature[] = [
     "number": "13",
     "title": "Resumo assistivo por IA",
     "text": "Geração opcional de uma síntese dos fatos registrados no chamado.",
-    "detail": "A interface e a rota de API estão implementadas, mas dependem de um provedor externo com credenciais válidas. Há registros de respostas HTTP 503 em 14/10/2026; a geração ao vivo ainda não foi validada. A IA não altera o chamado.",
+    "detail": "A interface e a rota de API estão implementadas. Uma geração real foi confirmada em 15/10/2026 (HTTP 201); o recurso depende de um provedor externo com credenciais e créditos válidos e, se ele falhar, o atendimento continua normalmente. A IA não altera o chamado.",
     "status": "externo-pendente"
   }
 ];

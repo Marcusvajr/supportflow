@@ -4,16 +4,37 @@ import { useAuth, useClerk } from '@clerk/nextjs';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiError, createApiClient, type AssignableUser, type CurrentUser } from '../../lib/api-client';
+import { ApiError, createApiClient, errorMessage, type AssignableUser, type CurrentUser } from '../../lib/api-client';
 import { categoryLabels, priorityLabels, statusLabels, type AiTicketSummary, type Ticket, type TicketActivityType, type TicketPriority, type TicketStatus, type TimelineItem } from '../../lib/ticket-types';
 
 const activityLabels: Record<TicketActivityType, string> = { NOTE: 'Observação', TEST: 'Teste', DIAGNOSIS: 'Diagnóstico' };
 
-function metadataText(metadata: Record<string, unknown>): string {
+const auditLabels: Record<string, string> = {
+  TICKET_CREATED: 'Chamado criado',
+  STATUS_CHANGED: 'Status alterado',
+  TICKET_REOPENED: 'Chamado reaberto',
+  PRIORITY_CHANGED: 'Prioridade alterada',
+  ASSIGNEE_CHANGED: 'Responsável alterado',
+  RESOLUTION_RECORDED: 'Resolução registrada',
+};
+
+const codeLabels: Record<string, string> = { ...statusLabels, ...priorityLabels };
+
+function auditLabel(action: string): string {
+  return auditLabels[action] ?? action.replaceAll('_', ' ').toLowerCase();
+}
+
+function metadataText(metadata: Record<string, unknown>, userName: (id: string) => string): string {
   const from = typeof metadata.from === 'string' ? metadata.from : null;
   const to = typeof metadata.to === 'string' ? metadata.to : null;
-  if (from && to) return `${from} → ${to}`;
-  return '';
+  if (!to) return '';
+  const label = (value: string) => codeLabels[value] ?? userName(value);
+  return from ? `${label(from)} → ${label(to)}` : label(to);
+}
+
+/** A atividade já aparece na linha do tempo; o evento de auditoria dela seria repetido. */
+function visibleTimeline(items: TimelineItem[]): TimelineItem[] {
+  return items.filter((item) => item.kind === 'activity' || item.action !== 'ACTIVITY_ADDED');
 }
 
 export function TicketDetailScreen() {
@@ -31,6 +52,8 @@ export function TicketDetailScreen() {
   const [resolution, setResolution] = useState('');
   const [aiSummary, setAiSummary] = useState<AiTicketSummary | null>(null);
   const [aiState, setAiState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [aiError, setAiError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const api = useCallback(() => createApiClient({
     baseUrl: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1',
@@ -71,24 +94,39 @@ export function TicketDetailScreen() {
     return [];
   }, [ticket, currentUser]);
 
+  const userName = useCallback(
+    (id: string) => assignableUsers.find((user) => user.id === id)?.name ?? id,
+    [assignableUsers],
+  );
+
   const responsibleName = useMemo(() => {
     if (!ticket?.assignedToUserId) return 'Não definido';
-    return assignableUsers.find((user) => user.id === ticket.assignedToUserId)?.name ?? ticket.assignedToUserId;
-  }, [assignableUsers, ticket]);
+    return userName(ticket.assignedToUserId);
+  }, [ticket, userName]);
 
   const latestDiagnosis = useMemo(() => timeline.filter((item) => item.kind === 'activity' && item.type === 'DIAGNOSIS').at(-1), [timeline]);
 
-  async function update(path: string, method: 'PATCH' | 'POST', body: object) {
-    if (!ticket) return;
+  /** Mostra o motivo da falha sem esconder o chamado; o usuário pode corrigir e tentar de novo. */
+  function showActionError(error: unknown) {
+    if (error instanceof ApiError && [401, 403].includes(error.status)) return;
+    setActionError(errorMessage(error, 'Não foi possível salvar a alteração. Tente novamente.'));
+    setState('ready');
+  }
+
+  async function update(path: string, method: 'PATCH' | 'POST', body: object): Promise<boolean> {
+    if (!ticket) return false;
     setState('saving');
+    setActionError('');
     try {
       await api().request<Ticket>(`/tickets/${encodeURIComponent(ticket.id)}${path}`, {
         method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       setAiSummary(null);
       await load();
+      return true;
     } catch (error) {
-      if (!(error instanceof ApiError && [401, 403].includes(error.status))) setState('error');
+      showActionError(error);
+      return false;
     }
   }
 
@@ -96,6 +134,7 @@ export function TicketDetailScreen() {
     event.preventDefault();
     if (!ticket) return;
     setState('saving');
+    setActionError('');
     try {
       await api().request(`/tickets/${encodeURIComponent(ticket.id)}/activities`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -105,25 +144,29 @@ export function TicketDetailScreen() {
       setAiSummary(null);
       await load();
     } catch (error) {
-      if (!(error instanceof ApiError && [401, 403].includes(error.status))) setState('error');
+      showActionError(error);
     }
   }
 
   async function resolve(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await update('/resolve', 'POST', { resolution });
-    setResolution('');
+    if (await update('/resolve', 'POST', { resolution })) setResolution('');
   }
 
   async function generateAiSummary() {
     if (!ticket) return;
     setAiState('loading');
+    setAiError('');
     try {
       const result = await api().request<AiTicketSummary>(`/tickets/${encodeURIComponent(ticket.id)}/ai-summary`, { method: 'POST' });
       setAiSummary(result);
       setAiState('idle');
     } catch (error) {
-      if (!(error instanceof ApiError && [401, 403].includes(error.status))) setAiState('error');
+      if (error instanceof ApiError && [401, 403].includes(error.status)) return;
+      setAiError(error instanceof ApiError && error.status === 429
+        ? errorMessage(error, 'Limite de resumos atingido. Aguarde um minuto.')
+        : 'O recurso de IA está indisponível neste ambiente. O atendimento continua funcionando normalmente.');
+      setAiState('error');
     }
   }
 
@@ -164,7 +207,7 @@ export function TicketDetailScreen() {
                 </button>
               </div>
               {!aiSummary && aiState === 'idle' && <p className="muted-text">A IA usa apenas o conteúdo registrado neste chamado e não altera status, prioridade, responsável ou diagnóstico.</p>}
-              {aiState === 'error' && <p className="ai-warning" role="alert">O recurso de IA está indisponível neste ambiente. O atendimento continua funcionando normalmente.</p>}
+              {aiState === 'error' && <p className="ai-warning" role="alert">{aiError}</p>}
               {aiSummary && (
                 <div className="ai-result">
                   <p>{aiSummary.summary}</p>
@@ -177,13 +220,13 @@ export function TicketDetailScreen() {
               <h2>Linha do tempo</h2>
               {timeline.length === 0 && <p className="muted-text">Nenhum evento registrado.</p>}
               <div className="timeline">
-                {timeline.map((item) => (
+                {visibleTimeline(timeline).map((item) => (
                   <article className="timeline-item" key={`${item.kind}-${item.id}`}>
                     <div>
-                      <strong>{item.kind === 'activity' ? activityLabels[item.type] : item.action.replaceAll('_', ' ')}</strong>
+                      <strong>{item.kind === 'activity' ? activityLabels[item.type] : auditLabel(item.action)}</strong>
                       <span>{new Date(item.createdAt).toLocaleString('pt-BR')}</span>
                     </div>
-                    {item.kind === 'activity' ? <p>{item.description}</p> : metadataText(item.metadata) && <p>{metadataText(item.metadata)}</p>}
+                    {item.kind === 'activity' ? <p>{item.description}</p> : metadataText(item.metadata, userName) && <p>{metadataText(item.metadata, userName)}</p>}
                   </article>
                 ))}
               </div>
@@ -191,6 +234,7 @@ export function TicketDetailScreen() {
           </div>
 
           <aside className="ticket-sidebar">
+            {actionError && <section className="auth-panel" role="alert"><p className="ai-warning">{actionError}</p></section>}
             {ticket.status !== 'RESOLVED' && (
               <section className="auth-panel">
                 <h2>Registrar atividade</h2>

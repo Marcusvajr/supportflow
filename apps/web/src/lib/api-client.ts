@@ -1,10 +1,29 @@
 export type CurrentUser = { id: string; name: string; email: string; role: 'AGENT' | 'SUPERVISOR' };
 export type AssignableUser = { id: string; name: string; role: 'AGENT' | 'SUPERVISOR' };
 
+const GENERIC_MESSAGE = 'Não foi possível concluir a solicitação.';
+
 export class ApiError extends Error {
-  constructor(readonly status: number) {
-    super('Não foi possível concluir a solicitação.');
+  /** `detail` vem do Problem Details da API e só é usado em erros 4xx. */
+  constructor(readonly status: number, readonly detail?: string) {
+    super(status < 500 && detail ? detail : GENERIC_MESSAGE);
     this.name = 'ApiError';
+  }
+}
+
+/** Mensagem para exibir ao usuário: o motivo informado pela API ou um texto padrão. */
+export function errorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.detail) return error.detail;
+  return fallback;
+}
+
+async function problemDetail(response: Response): Promise<string | undefined> {
+  if (response.status >= 500) return undefined;
+  try {
+    const body = await response.json() as { detail?: unknown } | null;
+    return typeof body?.detail === 'string' ? body.detail.slice(0, 300) : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -36,7 +55,7 @@ export function createApiClient(options: ClientOptions) {
       });
       if (response.status === 401) await options.onUnauthorized();
       if (response.status === 403) await options.onForbidden();
-      if (!response.ok) throw new ApiError(response.status);
+      if (!response.ok) throw new ApiError(response.status, await problemDetail(response));
       return await response.json() as T;
     },
   };

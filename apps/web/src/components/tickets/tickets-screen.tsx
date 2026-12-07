@@ -3,7 +3,7 @@
 import { useAuth, useClerk } from '@clerk/nextjs';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, createApiClient, type AssignableUser } from '../../lib/api-client';
 import { categoryLabels, priorityLabels, statusLabels, type TicketCategory, type TicketPage, type TicketPriority, type TicketStatus } from '../../lib/ticket-types';
 
@@ -22,6 +22,9 @@ export function TicketsScreen() {
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [pageNumber, setPageNumber] = useState(1);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  // Só a resposta da busca mais recente atualiza a tela; respostas antigas que
+  // chegam depois (filtros trocados rapidamente) são descartadas.
+  const latestRequest = useRef(0);
 
   const api = useCallback(() => createApiClient({
     baseUrl: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1',
@@ -39,6 +42,7 @@ export function TicketsScreen() {
 
   const load = useCallback(async () => {
     if (!isLoaded || !isSignedIn) return;
+    const requestId = ++latestRequest.current;
     setState('loading');
     try {
       const params = new URLSearchParams({
@@ -53,9 +57,11 @@ export function TicketsScreen() {
       if (categoryFilter) params.set('category', categoryFilter);
       if (assignedFilter) params.set('assignedTo', assignedFilter);
       const page = await api().request<TicketPage>(`/tickets?${params.toString()}`);
+      if (requestId !== latestRequest.current) return;
       setData(page);
       setState('ready');
     } catch (error) {
+      if (requestId !== latestRequest.current) return;
       if (!(error instanceof ApiError && [401, 403].includes(error.status))) setState('error');
     }
   }, [api, isLoaded, isSignedIn, submittedQuery, statusFilter, priorityFilter, categoryFilter, assignedFilter, sortDirection, pageNumber]);

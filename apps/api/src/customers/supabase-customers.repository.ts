@@ -1,6 +1,14 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { CreateCustomerInput, Customer, CustomerListQuery, CustomerPage, UpdateCustomerInput } from './customer';
 import { CustomersRepository, DuplicateCustomerReferenceError } from './customers.repository';
+import { UpstreamFailure } from '../common/upstream-error';
+import { isUuid } from '../common/uuid';
+
+const UNAVAILABLE = 'Persistência de clientes temporariamente indisponível.';
+
+function unavailable(upstreamStatus?: number): ServiceUnavailableException {
+  return new ServiceUnavailableException(UNAVAILABLE, { cause: new UpstreamFailure('supabase', upstreamStatus) });
+}
 
 type CustomerRecord = {
   id: string;
@@ -19,9 +27,7 @@ export class SupabaseCustomersRepository extends CustomersRepository {
     const url = (process.env.SUPABASE_URL ?? '').replace(/\/$/, '');
     const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY ?? '';
     const backendKey = process.env.SUPABASE_BACKEND_KEY ?? '';
-    if (!url || !publishableKey || !backendKey) {
-      throw new ServiceUnavailableException('Persistência de clientes temporariamente indisponível.');
-    }
+    if (!url || !publishableKey || !backendKey) throw unavailable();
     return { url, publishableKey, backendKey };
   }
 
@@ -44,7 +50,7 @@ export class SupabaseCustomersRepository extends CustomersRepository {
         signal: AbortSignal.timeout(10000),
       });
     } catch {
-      throw new ServiceUnavailableException('Persistência de clientes temporariamente indisponível.');
+      throw unavailable();
     }
   }
 
@@ -68,7 +74,7 @@ export class SupabaseCustomersRepository extends CustomersRepository {
   }
 
   private async parseRecords(response: Response): Promise<CustomerRecord[]> {
-    if (!response.ok) throw new ServiceUnavailableException('Persistência de clientes temporariamente indisponível.');
+    if (!response.ok) throw unavailable(response.status);
     return await response.json() as CustomerRecord[];
   }
 
@@ -93,6 +99,7 @@ export class SupabaseCustomersRepository extends CustomersRepository {
   }
 
   async findById(id: string): Promise<Customer | null> {
+    if (!isUuid(id)) return null;
     const params = new URLSearchParams({
       select: 'id,reference_code,name,document_masked,phone_masked,city,created_at,updated_at',
       id: `eq.${id}`,
@@ -116,11 +123,12 @@ export class SupabaseCustomersRepository extends CustomersRepository {
     });
     if (response.status === 409) throw new DuplicateCustomerReferenceError();
     const records = await this.parseRecords(response);
-    if (!records[0]) throw new ServiceUnavailableException('Persistência de clientes temporariamente indisponível.');
+    if (!records[0]) throw unavailable(response.status);
     return this.map(records[0]);
   }
 
   async update(id: string, input: UpdateCustomerInput): Promise<Customer | null> {
+    if (!isUuid(id)) return null;
     const body: Record<string, string | null> = {};
     if (input.referenceCode !== undefined) body.reference_code = input.referenceCode;
     if (input.name !== undefined) body.name = input.name;

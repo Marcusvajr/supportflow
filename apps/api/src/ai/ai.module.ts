@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TicketsModule } from '../tickets/tickets.module';
+import { AiRateLimiter } from './ai-rate-limiter';
 import { AiSummaryController } from './ai-summary.controller';
 import { AiSummaryProvider, OpenAiCompatibleSummaryProvider } from './ai-summary.provider';
 import { AiSummaryService } from './ai-summary.service';
@@ -10,6 +11,7 @@ import { AiSummaryService } from './ai-summary.service';
   providers: [
     { provide: AiSummaryProvider, useClass: OpenAiCompatibleSummaryProvider },
     AiSummaryService,
+    AiRateLimiter,
   ],
   exports: [AiSummaryService],
 })
