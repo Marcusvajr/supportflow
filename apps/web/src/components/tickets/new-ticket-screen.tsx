@@ -4,7 +4,7 @@ import { useAuth, useClerk } from '@clerk/nextjs';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { ApiError, createApiClient } from '../../lib/api-client';
+import { ApiError, createApiClient, errorMessage } from '../../lib/api-client';
 import type { Customer } from '../../lib/customer-types';
 import { loadCustomerOptions } from '../../lib/customer-options';
 import { categoryLabels, priorityLabels, type Ticket, type TicketCategory, type TicketPriority } from '../../lib/ticket-types';
@@ -24,6 +24,7 @@ export function NewTicketScreen() {
   const [customers, setCustomers] = useState<Customer[] | null>(null);
   const [form, setForm] = useState<FormState>({ customerId: '', title: '', description: '', category: 'NO_CONNECTION', priority: 'MEDIUM' });
   const [state, setState] = useState<'loading' | 'ready' | 'saving' | 'error'>('loading');
+  const [submitError, setSubmitError] = useState('');
 
   const api = useCallback(() => createApiClient({
     baseUrl: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1',
@@ -44,6 +45,7 @@ export function NewTicketScreen() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setState('saving');
+    setSubmitError('');
     try {
       const ticket = await api().request<Ticket>('/tickets', {
         method: 'POST',
@@ -52,7 +54,10 @@ export function NewTicketScreen() {
       });
       router.push(`/tickets/${ticket.id}`);
     } catch (error) {
-      if (!(error instanceof ApiError && [401, 403].includes(error.status))) setState('error');
+      if (error instanceof ApiError && [401, 403].includes(error.status)) return;
+      // O formulário continua preenchido; o erro de envio não é erro de carregamento.
+      setSubmitError(errorMessage(error, 'Não foi possível criar o chamado. Tente novamente.'));
+      setState('ready');
     }
   }
 
@@ -89,6 +94,7 @@ export function NewTicketScreen() {
             </label>
             <label className="field-span">Título<input required minLength={5} maxLength={150} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="Ex.: Sem conexão após queda de energia" /></label>
             <label className="field-span">Descrição<textarea required minLength={10} maxLength={5000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Descreva o problema relatado e o contexto inicial." /></label>
+            {submitError && <p className="ai-warning field-span" role="alert">{submitError}</p>}
             <div className="form-actions"><button className="primary-action" disabled={state === 'saving'} type="submit">{state === 'saving' ? 'Criando…' : 'Criar chamado'}</button></div>
           </form>
         )}

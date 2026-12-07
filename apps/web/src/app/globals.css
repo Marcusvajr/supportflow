@@ -1287,8 +1287,10 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   border-right: 1px solid #e4eaf2;
 }
 
-.landing-features article + article { padding-left: 34px; }
+/* A grade tem 3 colunas: só o primeiro card de cada linha fica sem recuo. */
+.landing-features article:not(:nth-child(3n + 1)) { padding-left: 34px; }
 
+.landing-features article:nth-child(3n),
 .landing-features article:last-child { border-right: 0; }
 
 .landing-features article > span {
@@ -1567,7 +1569,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .floating-note { right: 0; }
   .landing-features { grid-template-columns: 1fr; }
   .landing-features article,
-  .landing-features article + article {
+  .landing-features article:not(:nth-child(3n + 1)) {
     padding: 24px 0;
     border-right: 0;
     border-bottom: 1px solid #e4eaf2;

@@ -1,9 +1,9 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { CustomersService } from '../customers/customers.service';
 import type { User } from '../users/user';
 import { UsersService } from '../users/users.service';
 import { activityTypes, ticketCategories, ticketPriorities, ticketStatuses, type CreateTicketInput, type DashboardSummary, type Ticket, type TicketActivityType, type TicketCategory, type TicketPage, type TicketPriority, type TicketStatus, type TimelineItem } from './ticket';
-import { TicketsRepository } from './tickets.repository';
+import { TicketsRepository, type UpdateTicketPatch } from './tickets.repository';
 
 const transitions: Record<TicketStatus, TicketStatus[]> = {
   OPEN: ['DIAGNOSING', 'ESCALATED'],
@@ -82,14 +82,13 @@ export class TicketsService {
     if (ticket.status === 'RESOLVED' && next === 'DIAGNOSING' && user.role !== 'SUPERVISOR') {
       throw new ForbiddenException('Somente supervisor pode reabrir um chamado resolvido.');
     }
-    const updated = await this.repository.update(id, {
+    return await this.applyUpdate(id, {
       status: next,
       resolution: ticket.status === 'RESOLVED' && next === 'DIAGNOSING' ? null : undefined,
       resolvedAt: ticket.status === 'RESOLVED' && next === 'DIAGNOSING' ? null : undefined,
       lastModifiedByUserId: user.id,
+      expectedStatus: ticket.status,
     });
-    if (!updated) throw new NotFoundException('Chamado não encontrado.');
-    return updated;
   }
 
   async changePriority(user: User, id: string, value: unknown): Promise<Ticket> {
@@ -110,20 +109,17 @@ export class TicketsService {
     }
     const assignedToUserId = this.requiredText(assignedToUserIdValue, 'responsável', 1, 128);
     const target = await this.users.findActiveById(assignedToUserId);
-    const updated = await this.repository.update(id, { assignedToUserId: target.id, lastModifiedByUserId: user.id });
-    if (!updated) throw new NotFoundException('Chamado não encontrado.');
-    return updated;
+    return await this.applyUpdate(id, { assignedToUserId: target.id, lastModifiedByUserId: user.id, expectedStatus: ticket.status });
   }
 
   async resolve(user: User, id: string, resolutionValue: unknown): Promise<Ticket> {
     const ticket = await this.get(id);
     if (!transitions[ticket.status].includes('RESOLVED')) throw new BadRequestException('Este chamado não pode ser resolvido a partir do status atual.');
     const resolution = this.requiredText(resolutionValue, 'resolução', 10, 5000);
-    const updated = await this.repository.update(id, {
+    return await this.applyUpdate(id, {
       status: 'RESOLVED', resolution, resolvedAt: new Date().toISOString(), lastModifiedByUserId: user.id,
+      expectedStatus: ticket.status,
     });
-    if (!updated) throw new NotFoundException('Chamado não encontrado.');
-    return updated;
   }
 
   async addActivity(user: User, id: string, typeValue: unknown, descriptionValue: unknown) {
@@ -141,6 +137,20 @@ export class TicketsService {
       ...activities.map((item): TimelineItem => ({ id: item.id, kind: 'activity', type: item.type, actorUserId: item.authorUserId, description: item.description, createdAt: item.createdAt })),
       ...audits.map((item): TimelineItem => ({ id: item.id, kind: 'audit', action: item.action, actorUserId: item.actorUserId, metadata: item.metadata, createdAt: item.createdAt })),
     ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  /**
+   * Grava a alteração. Com `expectedStatus`, a gravação é condicional: se outra
+   * pessoa mudou o status entre a leitura e a escrita, nada é alterado e a API
+   * responde 409 para que o usuário recarregue o chamado.
+   */
+  private async applyUpdate(id: string, patch: UpdateTicketPatch): Promise<Ticket> {
+    const updated = await this.repository.update(id, patch);
+    if (updated) return updated;
+    if (patch.expectedStatus && await this.repository.findById(id)) {
+      throw new ConflictException('O chamado foi alterado por outra pessoa. Recarregue a página e tente novamente.');
+    }
+    throw new NotFoundException('Chamado não encontrado.');
   }
 
   private requiredText(value: unknown, field: string, min: number, max: number): string {

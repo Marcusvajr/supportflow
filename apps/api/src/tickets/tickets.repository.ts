@@ -24,6 +24,8 @@ export type UpdateTicketPatch = {
   resolution?: string | null;
   resolvedAt?: string | null;
   lastModifiedByUserId: string;
+  /** Quando informado, a alteração só é aplicada se o chamado ainda estiver neste status. */
+  expectedStatus?: TicketStatus;
 };
 
 export abstract class TicketsRepository {

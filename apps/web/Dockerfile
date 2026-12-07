@@ -20,4 +20,8 @@ ENV NODE_ENV=production
 ENV PORT=3000
 EXPOSE 3000
 
+# O Next grava cache em .next durante a execução; o restante fica só leitura.
+RUN chown -R node:node /app/apps/web/.next
+USER node
+
 CMD ["npm", "run", "start", "--workspace=@supportflow/web"]

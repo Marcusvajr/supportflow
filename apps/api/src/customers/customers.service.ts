@@ -36,6 +36,9 @@ export class CustomersService {
       throw new BadRequestException('Informe ao menos um campo para atualização.');
     }
     const normalized = this.normalizeUpdate(input);
+    if (Object.keys(normalized).length === 0) {
+      throw new BadRequestException('Informe ao menos um campo para atualização.');
+    }
     try {
       const customer = await this.repository.update(id, normalized);
       if (!customer) throw new NotFoundException('Cliente não encontrado.');

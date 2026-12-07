@@ -2,6 +2,14 @@ import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { AuditEvent, DashboardSummary, Ticket, TicketActivity, TicketPage } from './ticket';
 import type { PersistTicketInput, TicketListQuery, UpdateTicketPatch } from './tickets.repository';
 import { TicketsRepository } from './tickets.repository';
+import { UpstreamFailure } from '../common/upstream-error';
+import { isUuid } from '../common/uuid';
+
+const UNAVAILABLE = 'Persistência de chamados temporariamente indisponível.';
+
+function unavailable(upstreamStatus?: number): ServiceUnavailableException {
+  return new ServiceUnavailableException(UNAVAILABLE, { cause: new UpstreamFailure('supabase', upstreamStatus) });
+}
 
 type TicketRecord = {
   id: string; protocol: string; customer_id: string; title: string; description: string;
@@ -25,9 +33,7 @@ export class SupabaseTicketsRepository extends TicketsRepository {
     const url = (process.env.SUPABASE_URL ?? '').replace(/\/$/, '');
     const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY ?? '';
     const backendKey = process.env.SUPABASE_BACKEND_KEY ?? '';
-    if (!url || !publishableKey || !backendKey) {
-      throw new ServiceUnavailableException('Persistência de chamados temporariamente indisponível.');
-    }
+    if (!url || !publishableKey || !backendKey) throw unavailable();
     return { url, publishableKey, backendKey };
   }
 
@@ -43,12 +49,12 @@ export class SupabaseTicketsRepository extends TicketsRepository {
     try {
       return await fetch(`${url}/rest/v1/${path}`, { ...init, headers, signal: AbortSignal.timeout(10000) });
     } catch {
-      throw new ServiceUnavailableException('Persistência de chamados temporariamente indisponível.');
+      throw unavailable();
     }
   }
 
   private async records<T>(response: Response): Promise<T[]> {
-    if (!response.ok) throw new ServiceUnavailableException('Persistência de chamados temporariamente indisponível.');
+    if (!response.ok) throw unavailable(response.status);
     return await response.json() as T[];
   }
 
@@ -115,13 +121,12 @@ export class SupabaseTicketsRepository extends TicketsRepository {
       method: 'HEAD', headers: { Prefer: 'count=exact' },
     });
     const total = response.headers.get('content-range')?.split('/')[1];
-    if (!response.ok || !total || !/^\d+$/.test(total)) {
-      throw new ServiceUnavailableException('Persistência de chamados temporariamente indisponível.');
-    }
+    if (!response.ok || !total || !/^\d+$/.test(total)) throw unavailable(response.status);
     return Number(total);
   }
 
   async findById(id: string): Promise<Ticket | null> {
+    if (!isUuid(id)) return null;
     const params = new URLSearchParams({ select: this.select(), id: `eq.${id}`, limit: '1' });
     const records = await this.records<TicketRecord>(await this.fetch(`tickets?${params.toString()}`));
     return records[0] ? this.map(records[0]) : null;
@@ -145,20 +150,24 @@ export class SupabaseTicketsRepository extends TicketsRepository {
       }),
     });
     const raw = await this.records<Omit<TicketRecord, 'customer'> & { customer?: null }>(response);
-    if (!raw[0]) throw new ServiceUnavailableException('Persistência de chamados temporariamente indisponível.');
+    if (!raw[0]) throw unavailable(response.status);
     const ticket = await this.findById(raw[0].id);
-    if (!ticket) throw new ServiceUnavailableException('Persistência de chamados temporariamente indisponível.');
+    if (!ticket) throw unavailable();
     return ticket;
   }
 
   async update(id: string, patch: UpdateTicketPatch): Promise<Ticket | null> {
+    if (!isUuid(id)) return null;
     const body: Record<string, string | null> = { last_modified_by_user_id: patch.lastModifiedByUserId };
     if (patch.status !== undefined) body.status = patch.status;
     if (patch.priority !== undefined) body.priority = patch.priority;
     if (patch.assignedToUserId !== undefined) body.assigned_to_user_id = patch.assignedToUserId;
     if (patch.resolution !== undefined) body.resolution = patch.resolution;
     if (patch.resolvedAt !== undefined) body.resolved_at = patch.resolvedAt;
-    const response = await this.fetch(`tickets?${new URLSearchParams({ id: `eq.${id}` }).toString()}`, {
+    const filters = new URLSearchParams({ id: `eq.${id}` });
+    // Atualização condicional: só grava se o status ainda for o lido pelo serviço.
+    if (patch.expectedStatus) filters.set('status', `eq.${patch.expectedStatus}`);
+    const response = await this.fetch(`tickets?${filters.toString()}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(body),
     });
     const raw = await this.records<TicketRecord>(response);
@@ -172,7 +181,7 @@ export class SupabaseTicketsRepository extends TicketsRepository {
       body: JSON.stringify({ ticket_id: ticketId, author_user_id: authorUserId, type, description }),
     });
     const records = await this.records<ActivityRecord>(response);
-    if (!records[0]) throw new ServiceUnavailableException('Persistência de chamados temporariamente indisponível.');
+    if (!records[0]) throw unavailable(response.status);
     return this.mapActivity(records[0]);
   }
 

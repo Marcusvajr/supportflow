@@ -11,14 +11,14 @@
   },
   "dependencies": {
     "@clerk/backend": "^3.17.2",
-    "@nestjs/common": "12.0.3",
-    "@nestjs/core": "12.0.3",
-    "@nestjs/platform-express": "12.0.3",
+    "@nestjs/common": "12.6.3",
+    "@nestjs/core": "12.6.3",
+    "@nestjs/platform-express": "12.6.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.0"
   },
   "devDependencies": {
-    "@nestjs/testing": "12.0.3",
+    "@nestjs/testing": "12.6.3",
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",
     "tsx": "^4.20.0",

@@ -4,7 +4,7 @@ import { featureCatalog } from '../../lib/feature-catalog';
 const statusLabel = {
   implementado: 'Implementado no sistema',
   'fluxo-a-validar': 'Implementado — teste publicado pendente',
-  'externo-pendente': 'Depende de serviço externo — não validado',
+  'externo-pendente': 'Depende de serviço externo',
 } as const;
 
 export default function FuncionalidadesPage() {

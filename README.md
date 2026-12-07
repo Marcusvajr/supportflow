@@ -59,6 +59,8 @@ A inspeção final no SonarQube terminou com **Quality Gate: Passed**, sem novos
 
 Na revisão final de dependências, uma vulnerabilidade transitiva do `multer` foi identificada na versão anterior da plataforma NestJS. O backend foi atualizado para NestJS `12.0.3`, que utiliza a versão corrigida do `multer`. Após a atualização, o CI executou `npm audit --omit=dev --audit-level=high` com **0 vulnerabilidades**, além de lint, testes, build e smoke tests com sucesso.
 
+Em dezembro de 2026 a auditoria voltou a apontar falhas publicadas depois da entrega (Next.js, `multer`, `body-parser` e `qs`). As dependências foram atualizadas para Next.js `16.5` e NestJS `12.6.3`, e o `npm audit` voltou a registrar **0 vulnerabilidades**. Como novas falhas são publicadas com frequência, o resultado da auditoria vale para a data em que foi executada.
+
 ## Documentação
 
 - [`docs/problem.md`](docs/problem.md) — definição do problema.
@@ -299,5 +301,5 @@ O token permanece somente na sessão local e não é versionado.
 - logs de falha não registram tokens;
 - tokens do SonarQube também ficam fora do Git;
 - dependências de produção passam por `npm audit` no CI;
-- a revisão final do CI registrou **0 vulnerabilidades**;
+- a auditoria de dezembro de 2026, após a atualização do Next.js e do NestJS, registrou **0 vulnerabilidades**;
 - o ambiente acadêmico utiliza somente dados fictícios.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ApiError, createApiClient } from '../../src/lib/api-client';
+import { ApiError, createApiClient, errorMessage } from '../../src/lib/api-client';
 
 test('API client obtains a fresh token per call, sends bearer and disables caching/cookie forwarding', async () => {
   let calls = 0;
@@ -58,4 +58,21 @@ test('client rejects external URLs and propagates network failure without changi
     await assert.rejects(client.request(path), /relativo à API/);
   }
   await assert.rejects(client.request('/me'), TypeError);
+});
+
+test('API client keeps the Problem Details reason for 4xx errors only', async () => {
+  const respond = (status: number, detail: string) => createApiClient({
+    baseUrl: 'https://api.example.test', getToken: async () => 'token',
+    onUnauthorized: () => {}, onForbidden: () => {},
+    fetch: async () => Response.json({ status, detail }, { status, headers: { 'Content-Type': 'application/problem+json' } }),
+  });
+  await assert.rejects(respond(409, 'Já existe um cliente com este código de referência.').request('/customers'), (error: unknown) => (
+    error instanceof ApiError && error.status === 409 && error.detail === 'Já existe um cliente com este código de referência.'
+  ));
+  await assert.rejects(respond(503, 'detalhe interno').request('/customers'), (error: unknown) => (
+    error instanceof ApiError && error.detail === undefined && error.message === 'Não foi possível concluir a solicitação.'
+  ));
+  assert.equal(errorMessage(new ApiError(400, 'O campo nome é obrigatório.'), 'padrão'), 'O campo nome é obrigatório.');
+  assert.equal(errorMessage(new ApiError(503), 'padrão'), 'padrão');
+  assert.equal(errorMessage(new TypeError('network'), 'padrão'), 'padrão');
 });

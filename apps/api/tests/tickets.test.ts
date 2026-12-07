@@ -74,6 +74,7 @@ class MemoryTicketsRepository extends TicketsRepository {
   async update(id: string, patch: UpdateTicketPatch): Promise<Ticket | null> {
     const current = this.items.get(id);
     if (!current) return null;
+    if (patch.expectedStatus && current.status !== patch.expectedStatus) return null;
     const updated: Ticket = {
       ...current,
       ...(patch.status !== undefined ? { status: patch.status } : {}),
@@ -146,4 +147,28 @@ test('ticket service allows only supervisor to reassign an active ticket', async
   await assert.rejects(service.assign(agent, created.id, supervisor.id), (error: unknown) => error instanceof HttpException && error.getStatus() === 403);
   const reassigned = await service.assign(supervisor, created.id, supervisor.id);
   assert.equal(reassigned.assignedToUserId, supervisor.id);
+});
+
+test('ticket service answers 409 when another user changed the status first', async () => {
+  const repository = new MemoryTicketsRepository();
+  const service = new TicketsService(repository, customers, userDirectory);
+  const created = await service.create(agent, validInput());
+  // Simula a leitura antiga: o serviço lê OPEN, mas outra pessoa já moveu para ESCALATED.
+  const staleRead = repository.findById.bind(repository);
+  let calls = 0;
+  repository.findById = async (id: string) => {
+    calls += 1;
+    const current = await staleRead(id);
+    return calls === 1 && current ? { ...current, status: 'OPEN' } : current;
+  };
+  repository.items.set(created.id, { ...created, status: 'ESCALATED' });
+  await assert.rejects(service.changeStatus(agent, created.id, 'DIAGNOSING'), (error: unknown) => error instanceof HttpException && error.getStatus() === 409);
+  assert.equal(repository.items.get(created.id)?.status, 'ESCALATED');
+});
+
+test('ticket service answers 404 for a ticket that does not exist', async () => {
+  const repository = new MemoryTicketsRepository();
+  const service = new TicketsService(repository, customers, userDirectory);
+  await assert.rejects(service.get('missing'), (error: unknown) => error instanceof HttpException && error.getStatus() === 404);
+  await assert.rejects(service.changeStatus(agent, 'missing', 'DIAGNOSING'), (error: unknown) => error instanceof HttpException && error.getStatus() === 404);
 });

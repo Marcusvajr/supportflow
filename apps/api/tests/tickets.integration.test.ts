@@ -58,6 +58,7 @@ class MemoryTicketsRepository extends TicketsRepository {
   }
   async update(id: string, patch: UpdateTicketPatch): Promise<Ticket | null> {
     if (!this.item || this.item.id !== id) return null;
+    if (patch.expectedStatus && this.item.status !== patch.expectedStatus) return null;
     this.item = {
       ...this.item,
       ...(patch.status !== undefined ? { status: patch.status } : {}),

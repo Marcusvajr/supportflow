@@ -22,14 +22,15 @@
 - Testes E2E/aceite: Playwright.
 - CI: GitHub Actions.
 - Inspeção de código: SonarQube.
+- Banco: PostgreSQL no Supabase, acessado pelo backend via Data API com migrations SQL em `supabase/migrations`.
+- Observabilidade: logs estruturados em JSON com request/trace ID.
+- Publicação: frontend na Vercel e API no Render.
+- Containers da aplicação (Dockerfiles e `docker-compose.yml`) e `render.yaml`.
 
 ### Planejada para as próximas changes
 - Estilização: Tailwind CSS.
-- Banco: PostgreSQL no Supabase.
 - ORM: Prisma.
-- Observabilidade: Sentry + logs estruturados.
-- Publicação do frontend: Vercel.
-- Containers da aplicação e Infraestrutura como Código.
+- Observabilidade: Sentry.
 
 Não trate itens planejados como já implementados. O estado atual da entrega está resumido no `README.md` e em `docs/delivery-configuration.md`.
 
