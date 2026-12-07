@@ -74,3 +74,11 @@ export const priorityLabels: Record<TicketPriority, string> = {
   HIGH: 'Alta',
   CRITICAL: 'Crítica',
 };
+
+/** Remove marcações de Markdown que alguns modelos incluem mesmo quando pedimos texto simples. */
+export function plainSummaryText(text: string): string {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*\*\s+/gm, '- ');
+}
