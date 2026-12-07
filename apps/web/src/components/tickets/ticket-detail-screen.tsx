@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, createApiClient, errorMessage, type AssignableUser, type CurrentUser } from '../../lib/api-client';
-import { categoryLabels, priorityLabels, statusLabels, type AiTicketSummary, type Ticket, type TicketActivityType, type TicketPriority, type TicketStatus, type TimelineItem } from '../../lib/ticket-types';
+import { categoryLabels, plainSummaryText, priorityLabels, statusLabels, type AiTicketSummary, type Ticket, type TicketActivityType, type TicketPriority, type TicketStatus, type TimelineItem } from '../../lib/ticket-types';
 
 const activityLabels: Record<TicketActivityType, string> = { NOTE: 'Observação', TEST: 'Teste', DIAGNOSIS: 'Diagnóstico' };
 
@@ -210,7 +210,7 @@ export function TicketDetailScreen() {
               {aiState === 'error' && <p className="ai-warning" role="alert">{aiError}</p>}
               {aiSummary && (
                 <div className="ai-result">
-                  <p>{aiSummary.summary}</p>
+                  <p>{plainSummaryText(aiSummary.summary)}</p>
                   <small>{aiSummary.disclaimer}</small>
                 </div>
               )}
