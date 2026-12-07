@@ -26,6 +26,14 @@ export function extractText(content: unknown): string {
   return '';
 }
 
+function isOpenRouter(url: string): boolean {
+  try {
+    return new URL(url).hostname === 'openrouter.ai';
+  } catch {
+    return false;
+  }
+}
+
 /** Resposta válida, mas sem texto: vale uma nova tentativa com outro modelo do roteador. */
 class EmptyContentError extends Error {}
 
@@ -83,8 +91,11 @@ export class OpenAiCompatibleSummaryProvider extends AiSummaryProvider implement
           model,
           temperature: 0.1,
           // Modelos com raciocínio gastam parte do limite antes de responder;
-          // 500 tokens deixavam a resposta vazia em alguns modelos gratuitos.
-          max_tokens: 1500,
+          // com pouca folga a resposta chegava vazia (finish_reason=length).
+          max_tokens: 4000,
+          // Na OpenRouter, pede raciocínio curto e fora da resposta. Outros
+          // provedores compatíveis com OpenAI podem recusar o campo, então só vai para ela.
+          ...(isOpenRouter(url) ? { reasoning: { effort: 'low', exclude: true } } : {}),
           stream: false,
           messages: [
             {
