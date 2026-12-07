@@ -78,3 +78,42 @@ test('AI provider rejects whitespace-only credentials before making a request', 
   await assert.rejects(new OpenAiCompatibleSummaryProvider().generate('Contexto fictício'), ServiceUnavailableException);
   assert.equal(fetchMock.mock.callCount(), 0);
 });
+
+test('AI provider accepts content returned as a list of text parts', async (t) => {
+  const saved = { ...process.env };
+  process.env.AI_API_KEY = 'fixture-only';
+  t.after(() => { process.env = saved; });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    model: 'fixture/free-model',
+    choices: [{ message: { content: [{ type: 'text', text: 'Resumo ' }, { type: 'text', text: 'em partes' }] } }],
+  }));
+  const result = await new OpenAiCompatibleSummaryProvider().generate('Contexto fictício');
+  assert.equal(result.text, 'Resumo em partes');
+  assert.equal(result.provider, 'fixture/free-model');
+});
+
+test('AI provider retries once when the router returns an empty reply', async (t) => {
+  const saved = { ...process.env };
+  process.env.AI_API_KEY = 'fixture-only';
+  t.after(() => { process.env = saved; });
+  const replies = [
+    Response.json({ model: 'fixture/reasoning', choices: [{ finish_reason: 'length', message: { content: null } }] }),
+    Response.json({ model: 'fixture/other', choices: [{ message: { content: 'Resumo na segunda tentativa' } }] }),
+  ];
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => replies.shift()!);
+  assert.equal((await new OpenAiCompatibleSummaryProvider().generate('Contexto fictício')).text, 'Resumo na segunda tentativa');
+  assert.equal(fetchMock.mock.callCount(), 2);
+});
+
+test('AI provider gives up after two empty replies and does not retry provider errors', async (t) => {
+  const saved = { ...process.env };
+  process.env.AI_API_KEY = 'fixture-only';
+  t.after(() => { process.env = saved; });
+  const empty = t.mock.method(globalThis, 'fetch', async () => Response.json({ choices: [{ message: { content: '' } }] }));
+  await assert.rejects(new OpenAiCompatibleSummaryProvider().generate('Contexto fictício'), ServiceUnavailableException);
+  assert.equal(empty.mock.callCount(), 2);
+  empty.mock.restore();
+  const failing = t.mock.method(globalThis, 'fetch', async () => new Response('erro', { status: 429 }));
+  await assert.rejects(new OpenAiCompatibleSummaryProvider().generate('Contexto fictício'), ServiceUnavailableException);
+  assert.equal(failing.mock.callCount(), 1);
+});
