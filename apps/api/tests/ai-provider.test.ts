@@ -117,3 +117,20 @@ test('AI provider gives up after two empty replies and does not retry provider e
   await assert.rejects(new OpenAiCompatibleSummaryProvider().generate('Contexto fictício'), ServiceUnavailableException);
   assert.equal(failing.mock.callCount(), 1);
 });
+
+test('AI provider limits reasoning only when talking to OpenRouter', async (t) => {
+  const saved = { ...process.env };
+  t.after(() => { process.env = saved; });
+  const bodies: Array<Record<string, unknown>> = [];
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
+    bodies.push(JSON.parse(init.body as string));
+    return Response.json({ choices: [{ message: { content: 'Resumo fictício' } }] });
+  });
+  Object.assign(process.env, { AI_API_KEY: 'fixture-only', AI_PROVIDER_URL: 'https://openrouter.ai/api/v1/chat/completions' });
+  await new OpenAiCompatibleSummaryProvider().generate('Contexto fictício');
+  Object.assign(process.env, { AI_PROVIDER_URL: 'https://provider.example.test/v1/chat/completions' });
+  await new OpenAiCompatibleSummaryProvider().generate('Contexto fictício');
+  assert.deepEqual(bodies[0].reasoning, { effort: 'low', exclude: true });
+  assert.equal(bodies[0].max_tokens, 4000);
+  assert.equal('reasoning' in bodies[1], false);
+});
